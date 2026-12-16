@@ -1,0 +1,115 @@
+/**
+ * AGS Çalışma: Google Sheets senkron servisi.
+ * Bu kodu takip çizelgesinde Uzantılar > Apps Script'e yapıştırıp "Web uygulaması" olarak dağıtın.
+ * Uygulama buradan soruları, günün planını ve konu kaynaklarını çeker; cevapları buraya yazar.
+ */
+
+var SAYFA = {
+  HAVUZ: "Soru Havuzu",
+  CEVAP: "Cevaplar",
+  DIS: "Dış Kayıt",
+  DENEME: "Denemeler",
+  HATA: "Hata Bildirimleri",
+  KONU: "Konu Durum Günlüğü",
+  PLAN: "Günlük Plan",
+  KAYNAK: "Konu Kaynakları",
+  AYAR: "Ayarlar",
+};
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function sayfa_(ad) {
+  var s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ad);
+  if (!s) throw new Error("Sayfa bulunamadı: " + ad);
+  return s;
+}
+
+function anahtarDogru_(t) {
+  var beklenen = String(sayfa_(SAYFA.AYAR).getRange("B1").getValue()).trim();
+  return beklenen && String(t || "").trim() === beklenen;
+}
+
+function iso_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, "Europe/Istanbul", "yyyy-MM-dd'T'HH:mm:ss");
+  return String(v || "");
+}
+
+function satirlar_(ad) {
+  var s = sayfa_(ad);
+  var son = s.getLastRow();
+  if (son < 2) return [];
+  return s.getRange(2, 1, son - 1, s.getLastColumn()).getValues();
+}
+
+/** GET ?islem=cek&token=...&since=ISO → yeni/güncellenen sorular, son plan, konu kaynakları */
+function doGet(e) {
+  try {
+    var p = e.parameter || {};
+    if (!anahtarDogru_(p.token)) return json_({ ok: false, hata: "Anahtar hatalı" });
+    var since = String(p.since || "");
+    var sorular = [];
+    satirlar_(SAYFA.HAVUZ).forEach(function (r) {
+      // id | konuNo | test | anaKonu | altKonu | soru | A | B | C | D | E | dogru | aciklama | kaynak | eklenme | guncelleme | aktif
+      if (!r[0]) return;
+      var guncelleme = iso_(r[15]) || iso_(r[14]);
+      if (since && guncelleme < since) return;
+      var aktif = String(r[16]).toLowerCase() !== "hayır" && r[16] !== false;
+      sorular.push({
+        id: String(r[0]), konuNo: Number(r[1]), test: String(r[2]), anaKonu: String(r[3]), altKonu: String(r[4]),
+        soru: String(r[5]), secenekler: [r[6], r[7], r[8], r[9], r[10]].map(String),
+        dogru: String(r[11]).trim().toUpperCase(), aciklama: String(r[12]), kaynak: String(r[13]),
+        aktif: aktif,
+      });
+    });
+    var planlar = satirlar_(SAYFA.PLAN).filter(function (r) { return r[0] && r[1]; });
+    var plan = planlar.length ? { tarih: iso_(planlar[planlar.length - 1][0]).slice(0, 10), metin: String(planlar[planlar.length - 1][1]) } : null;
+    var kaynaklar = {};
+    satirlar_(SAYFA.KAYNAK).forEach(function (r) {
+      if (!r[0] || !r[2]) return;
+      (kaynaklar[Number(r[0])] = kaynaklar[Number(r[0])] || []).push({ baslik: String(r[1]), url: String(r[2]) });
+    });
+    return json_({ ok: true, zaman: iso_(new Date()), sorular: sorular, plan: plan, kaynaklar: kaynaklar });
+  } catch (err) {
+    return json_({ ok: false, hata: String(err) });
+  }
+}
+
+/** POST {token, olaylar:[...]} → olayları ilgili sayfalara ekler (aynı olay iki kez yazılmaz) */
+function doPost(e) {
+  var kilit = LockService.getScriptLock();
+  try {
+    kilit.waitLock(20000);
+    var govde = JSON.parse(e.postData.contents);
+    if (!anahtarDogru_(govde.token)) return json_({ ok: false, hata: "Anahtar hatalı" });
+    var simdi = iso_(new Date());
+    var gruplar = {};
+    (govde.olaylar || []).forEach(function (o) {
+      var ad, satir;
+      if (o.tip === "cevap") { ad = SAYFA.CEVAP; satir = [o.zaman, o.id, o.soruId, o.konuNo, o.test, o.secilen, o.dogruMu ? "doğru" : "yanlış", o.emin ? "evet" : "hayır", o.sureSn, o.mod]; }
+      else if (o.tip === "dis") { ad = SAYFA.DIS; satir = [o.zaman, o.id, o.tarih, o.konuNo, o.konu, o.test, o.kaynak, o.d, o.y, o.b]; }
+      else if (o.tip === "deneme") { ad = SAYFA.DENEME; satir = [o.zaman, o.id, o.tarih, o.tur, o.d, o.y, o.b, o.net, o.sureSn, o.testler]; }
+      else if (o.tip === "hata") { ad = SAYFA.HATA; satir = [o.zaman, o.id, o.soruId, o.not, "yeni"]; }
+      else if (o.tip === "konu") { ad = SAYFA.KONU; satir = [o.zaman, o.id, o.konuNo, o.durum]; }
+      else return;
+      (gruplar[ad] = gruplar[ad] || []).push(satir);
+    });
+    var eklenen = 0;
+    Object.keys(gruplar).forEach(function (ad) {
+      var s = sayfa_(ad);
+      var mevcut = {};
+      if (s.getLastRow() > 1) s.getRange(2, 2, s.getLastRow() - 1, 1).getValues().forEach(function (r) { mevcut[r[0]] = true; });
+      var yeni = gruplar[ad].filter(function (r) { return !mevcut[r[1]]; });
+      if (yeni.length) {
+        s.getRange(s.getLastRow() + 1, 1, yeni.length, yeni[0].length).setValues(yeni);
+        eklenen += yeni.length;
+      }
+    });
+    return json_({ ok: true, eklenen: eklenen, zaman: simdi });
+  } catch (err) {
+    return json_({ ok: false, hata: String(err) });
+  } finally {
+    kilit.releaseLock();
+  }
+}
