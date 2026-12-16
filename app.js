@@ -15,7 +15,7 @@ const TESTLER = [
 const ARALIK = [1, 3, 7, 14, 30, 60]; // kutu -> gün
 const KONU_DURUM = ["Öğrenilmedi", "Video/okuma ile çalıştım", "Soruyla pekişti", "Ustalaştım"];
 const DENEME_2027 = "2027-05-08";
-const SURUM = "1.0.0";
+const SURUM = "1.1.0";
 
 // ---------- Depolama (IndexedDB) ----------
 const db = {
@@ -48,7 +48,7 @@ const db = {
 let SORULAR = {};
 let D = null; // durum
 const VARSAYILAN = () => ({
-  kartlar: {}, kuyruk: [], gunluk: {}, konuDurum: {}, kaynaklar: {}, plan: null,
+  kartlar: {}, kuyruk: [], gunluk: {}, konuDurum: {}, kaynaklar: {}, plan: null, planlar: [], takvim: [],
   denemeler: [], disKayitlar: [], cevapGecmisi: [],
   ayarlar: { url: "", token: "", oturumSoru: 12, gunlukOturum: 3, hedef2028: "" },
   sonSenkron: null, sonCekilen: "",
@@ -90,6 +90,17 @@ function tekrarBekleyen() {
   return Object.entries(D.kartlar).filter(([id, k]) => SORULAR[id] && k.sonraki <= b).map(([id]) => id);
 }
 
+// ---------- Konu takvimi ----------
+function takvim() { return D.takvim && D.takvim.length ? D.takvim : TAKVIM_VARSAYILAN; }
+function haftaBul(tarih = bugun()) {
+  const t = takvim();
+  if (!t.length) return null;
+  if (tarih < t[0].baslangic) return t[0];
+  return t.find((h) => h.baslangic <= tarih && tarih <= h.bitis) || null;
+}
+function konuAd(no) { const k = KONULAR.find((x) => x.no === no); return k ? k.alt : `Konu ${no}`; }
+function konuTest(no) { const k = KONULAR.find((x) => x.no === no); return k ? (testBul(k.test)?.kisa || k.test) : ""; }
+
 // ---------- Oturum oluşturma ----------
 function agirlikliTest() {
   const w = TESTLER.map((t) => t.agirlik * (1.5 - testBasari(t.ad)));
@@ -117,7 +128,15 @@ function oturumOlustur(n, { sadeceTekrar = false, konuNo = null } = {}) {
   const tekrarKota = sadeceTekrar ? n : Math.ceil(n / 2);
   tekrar.slice(0, tekrarKota).forEach(ekle);
   let deneme = 0;
+  // Yeni soruların yaklaşık yarısı bu haftanın takvim konularından gelir
+  const hafta = konuNo ? null : haftaBul();
+  const haftaKonulari = hafta ? hafta.konuNolar : [];
   while (!sadeceTekrar && secilen.length < n && deneme++ < n * 10) {
+    if (haftaKonulari.length && Math.random() < 0.5) {
+      const k = haftaKonulari[Math.floor(Math.random() * haftaKonulari.length)];
+      const q = yeniSoru(null, kullanilan, k);
+      if (q) { ekle(q); continue; }
+    }
     ekle(yeniSoru(konuNo ? null : agirlikliTest(), kullanilan, konuNo));
   }
   while (!sadeceTekrar && secilen.length < n) { const q = ekPratik(kullanilan, konuNo); if (!q) break; ekle(q); }
@@ -189,6 +208,8 @@ async function senkron(sessiz = true) {
       SORULAR[q.id] = q;
     }
     if (j2.plan) D.plan = j2.plan;
+    if (Array.isArray(j2.planlar)) D.planlar = j2.planlar;
+    if (Array.isArray(j2.takvim) && j2.takvim.length) D.takvim = j2.takvim;
     if (j2.kaynaklar) D.kaynaklar = j2.kaynaklar;
     D.sonCekilen = j2.zaman;
     D.sonSenkron = new Date().toISOString();
@@ -209,7 +230,7 @@ let OTURUM = null; // {sorular, i, mod, dogru, yanlis, bos, cevaplar, baslangic,
 function goster() {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("aktif", b.dataset.sekme === sekme));
   if (OTURUM) return oturumEkrani();
-  ({ bugun: bugunEkrani, konular: konularEkrani, kayit: kayitEkrani, istatistik: istatistikEkrani, ayarlar: ayarlarEkrani })[sekme]();
+  ({ bugun: bugunEkrani, takvim: takvimEkrani, konular: konularEkrani, kayit: kayitEkrani, istatistik: istatistikEkrani, ayarlar: ayarlarEkrani })[sekme]();
   window.scrollTo(0, 0);
 }
 
@@ -235,6 +256,7 @@ function bugunEkrani() {
       ${tekrar ? `<button class="btn ikincil" id="tekrar">Sadece tekrarlar (${tekrar} bekliyor)</button>` : `<div class="kucuk" style="margin-top:8px">Bugün tekrar bekleyen soru yok.</div>`}
       ${haftaSonu ? `<button class="btn ikincil" id="mini">Hafta sonu mini deneme (20 soru)</button>` : ""}
     </div>
+    ${haftaKarti()}
     ${D.plan ? `<div class="kart"><h2>Günün planı</h2><div class="kucuk">${esc(D.plan.tarih)}</div><div class="aciklama">${esc(D.plan.metin)}</div></div>` : ""}
     <div class="kart">
       <div class="kucuk">Soru havuzu: ${toplam} soru, ${gorulmemis} tanesi henüz görülmedi.</div>
@@ -245,6 +267,7 @@ function bugunEkrani() {
       </details>
       <button class="btn ikincil" id="senk">Şimdi senkronla</button>
     </div>`;
+  $("#haftaGit")?.addEventListener("click", () => { sekme = "takvim"; goster(); });
   $("#hizli")?.addEventListener("click", () => oturumBaslat(oturumOlustur(D.ayarlar.oturumSoru), "oturum"));
   $("#tekrar")?.addEventListener("click", () => oturumBaslat(oturumOlustur(D.ayarlar.oturumSoru, { sadeceTekrar: true }), "tekrar"));
   $("#mini")?.addEventListener("click", () => oturumBaslat(denemeOlustur("mini"), "mini"));
@@ -415,6 +438,64 @@ function yeniRozetler() {
   const yeni = acik.filter((r) => !eski.has(r));
   D.acikRozetler = acik; kaydet();
   return yeni.length ? `<div style="margin-top:8px">${yeni.map((r) => `<span class="rozet">🏅 ${esc(r)}</span>`).join("")}</div>` : "";
+}
+
+function haftaKarti() {
+  const h = haftaBul();
+  if (!h) return "";
+  return `<div class="kart"><div class="satir"><h2>Hafta ${h.hafta} · ${esc(h.evre)}</h2><span class="kucuk">${h.bitis.slice(8)}.${h.bitis.slice(5, 7)}'e kadar</span></div>
+    ${h.konuNolar.length ? h.konuNolar.map((no) => `<div class="kucuk">${durumIsareti(no)} ${esc(konuAd(no))} <span class="etiket">${esc(konuTest(no))}</span></div>`).join("") : `<div class="kucuk">${esc(h.not || "Bu hafta yeni konu yok.")}</div>`}
+    <button class="btn ikincil" id="haftaGit">Haftalık takvimi aç</button></div>`;
+}
+function durumIsareti(no) { return ["○", "◔", "◑", "●"][D.konuDurum[no] || 0]; }
+
+function takvimEkrani() {
+  const t = takvim(), h = haftaBul(), b = bugun();
+  const kalanGun = h ? gunFarki(b, h.bitis) + 1 : 0;
+  const haftaSatiri = (x) => {
+    const bitti = x.konuNolar.filter((no) => (D.konuDurum[no] || 0) >= 1).length;
+    const simdi = h && x.hafta === h.hafta, gecmis = x.bitis < b;
+    return `<details ${simdi ? "open" : ""} style="${simdi ? "background:#fef9c3;border-radius:8px;padding:0 6px" : ""}">
+      <summary><b>H${x.hafta}</b> <span class="kucuk">${x.baslangic.slice(8)}.${x.baslangic.slice(5, 7)}–${x.bitis.slice(8)}.${x.bitis.slice(5, 7)}.${x.bitis.slice(2, 4)} · ${esc(x.evre)}${x.konuNolar.length ? ` · ${bitti}/${x.konuNolar.length}` : ""}${gecmis && x.konuNolar.length && bitti < x.konuNolar.length ? " ⚠" : ""}</span></summary>
+      ${x.konuNolar.map((no) => `<div class="kucuk">${durumIsareti(no)} ${esc(konuAd(no))} · ${esc(konuTest(no))}</div>`).join("")}
+      ${x.not ? `<div class="kucuk" style="margin:4px 0">📌 ${esc(x.not)}</div>` : ""}
+    </details>`;
+  };
+  const gelecek = h ? t.filter((x) => x.hafta > h.hafta).slice(0, 3) : [];
+  $("#ekran").innerHTML = `
+    ${h ? `<div class="kart">
+      <div class="satir"><h2>${b < h.baslangic ? "Sıradaki" : "Bu hafta"}: Hafta ${h.hafta}</h2><span class="kucuk">${b < h.baslangic ? `${h.baslangic.slice(8)}.${h.baslangic.slice(5, 7)}'de başlıyor` : `${kalanGun} gün kaldı`}</span></div>
+      <div class="kucuk">${esc(h.evre)} · ${h.baslangic} – ${h.bitis}</div>
+      ${h.not ? `<div class="aciklama">📌 ${esc(h.not)}</div>` : ""}
+      ${h.konuNolar.map((no) => { const s = konuIstatistik(no), kay = (D.kaynaklar[no] || [])[0];
+        return `<div style="border-top:1px solid var(--kenar);padding:8px 0;margin-top:8px">
+          <div><b>${esc(konuAd(no))}</b> <span class="etiket">${esc(konuTest(no))}</span></div>
+          <div class="kucuk">${s.n ? `${Math.round(100 * s.d / s.n)}% doğru (${s.n} soru)` : "Henüz soru çözülmedi"}</div>
+          <select data-konu="${no}" style="margin-top:6px">${KONU_DURUM.map((ad, i) => `<option value="${i}" ${(D.konuDurum[no] || 0) === i ? "selected" : ""}>${ad}</option>`).join("")}</select>
+          <div class="satir" style="margin-top:6px">
+            ${kay ? `<a class="btn ikincil" style="text-align:center;text-decoration:none;margin:0" href="${esc(kay.url)}" target="_blank" rel="noopener">▶ Konu anlatımı</a>` : ""}
+            ${Object.values(SORULAR).some((q) => q.konuNo === no)
+              ? `<button class="btn ikincil" style="margin:0" data-calis="${no}">Soru çöz</button>`
+              : `<button class="btn ikincil" style="margin:0" disabled>Sorular sabah gelecek</button>`}
+          </div></div>`; }).join("")}
+    </div>` : `<div class="kart"><div class="kucuk">Takvim bitti.</div></div>`}
+    ${D.plan ? `<div class="kart"><h2>Günün planı</h2><div class="kucuk">${esc(D.plan.tarih)}</div><div class="aciklama">${esc(D.plan.metin)}</div>
+      ${(D.planlar || []).length > 1 ? `<details><summary class="kucuk">Önceki günlerin planları</summary>${D.planlar.slice(0, -1).reverse().map((p) => `<div class="kucuk" style="margin-top:6px"><b>${esc(p.tarih)}</b><br>${esc(p.metin)}</div>`).join("")}</details>` : ""}
+    </div>` : ""}
+    ${gelecek.length ? `<div class="kart"><h2>Gelecek haftalar</h2>${gelecek.map(haftaSatiri).join("")}</div>` : ""}
+    <div class="kart"><h2>Tüm takvim</h2>
+      <div class="kucuk">○ öğrenilmedi · ◔ çalıştım · ◑ pekişti · ● ustalaştım · ⚠ geride kalan hafta</div>
+      ${t.map(haftaSatiri).join("")}
+    </div>`;
+  document.querySelectorAll("select[data-konu]").forEach((s) => s.addEventListener("change", async () => {
+    const no = +s.dataset.konu; D.konuDurum[no] = +s.value;
+    D.kuyruk.push({ tip: "konu", id: uuid(), zaman: new Date().toISOString(), konuNo: no, durum: KONU_DURUM[+s.value] });
+    await kaydet(); goster(); senkron();
+  }));
+  document.querySelectorAll("[data-calis]").forEach((b) => b.addEventListener("click", () => {
+    const sorular = oturumOlustur(D.ayarlar.oturumSoru, { konuNo: +b.dataset.calis });
+    oturumBaslat(sorular, "konu");
+  }));
 }
 
 // ---------- Konular ----------

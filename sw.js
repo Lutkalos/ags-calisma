@@ -1,10 +1,11 @@
 // Uygulama kabuğunu önbelleğe alır; internet yokken de açılır.
-const CACHE = "ags-v1";
+const CACHE = "ags-v2";
 const SHELL = [
   "./",
   "index.html",
   "app.js",
   "konular.js",
+  "takvim.js",
   "manifest.webmanifest",
   "icons/icon-192.png",
   "icons/icon-512.png",

@@ -14,6 +14,7 @@ var SAYFA = {
   PLAN: "Günlük Plan",
   KAYNAK: "Konu Kaynakları",
   AYAR: "Ayarlar",
+  TAKVIM: "Konu Takvimi",
 };
 
 function json_(o) {
@@ -36,8 +37,10 @@ function iso_(v) {
   return String(v || "");
 }
 
-function satirlar_(ad) {
-  var s = sayfa_(ad);
+function satirlar_(ad, istegeBagli) {
+  var s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ad);
+  if (!s && istegeBagli) return [];
+  if (!s) throw new Error("Sayfa bulunamadı: " + ad);
   var son = s.getLastRow();
   if (son < 2) return [];
   return s.getRange(2, 1, son - 1, s.getLastColumn()).getValues();
@@ -65,12 +68,21 @@ function doGet(e) {
     });
     var planlar = satirlar_(SAYFA.PLAN).filter(function (r) { return r[0] && r[1]; });
     var plan = planlar.length ? { tarih: iso_(planlar[planlar.length - 1][0]).slice(0, 10), metin: String(planlar[planlar.length - 1][1]) } : null;
+    var sonPlanlar = planlar.slice(-14).map(function (r) { return { tarih: iso_(r[0]).slice(0, 10), metin: String(r[1]) }; });
+    // Konu Takvimi: Hafta | Başlangıç | Bitiş | Evre | Konu No | Konular | Not
+    var takvim = satirlar_(SAYFA.TAKVIM, true).filter(function (r) { return r[0] && r[1]; }).map(function (r) {
+      return {
+        hafta: Number(r[0]), baslangic: iso_(r[1]).slice(0, 10), bitis: iso_(r[2]).slice(0, 10), evre: String(r[3]),
+        konuNolar: String(r[4]).split(",").map(function (x) { return Number(String(x).trim()); }).filter(function (n) { return n > 0; }),
+        not: String(r[6] || ""),
+      };
+    });
     var kaynaklar = {};
     satirlar_(SAYFA.KAYNAK).forEach(function (r) {
       if (!r[0] || !r[2]) return;
       (kaynaklar[Number(r[0])] = kaynaklar[Number(r[0])] || []).push({ baslik: String(r[1]), url: String(r[2]) });
     });
-    return json_({ ok: true, zaman: iso_(new Date()), sorular: sorular, plan: plan, kaynaklar: kaynaklar });
+    return json_({ ok: true, zaman: iso_(new Date()), sorular: sorular, plan: plan, planlar: sonPlanlar, takvim: takvim, kaynaklar: kaynaklar });
   } catch (err) {
     return json_({ ok: false, hata: String(err) });
   }

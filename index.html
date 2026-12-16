@@ -16,7 +16,7 @@
   #senkronDurum { font-size:12px; opacity:.85; }
   main { padding:12px 12px 84px; max-width:640px; margin:0 auto; }
   nav { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--kenar); display:flex; z-index:2; }
-  nav button { flex:1; border:0; background:none; padding:10px 0 14px; font-size:12px; color:var(--gri); }
+  nav button { flex:1; border:0; background:none; padding:10px 0 14px; font-size:11px; color:var(--gri); }
   nav button.aktif { color:var(--mavi); font-weight:700; }
   nav button span { display:block; font-size:20px; }
   .kart { background:#fff; border:1px solid var(--kenar); border-radius:12px; padding:14px; margin-bottom:12px; }
@@ -55,12 +55,14 @@
 <main id="ekran"></main>
 <nav>
   <button data-sekme="bugun" class="aktif"><span>🏠</span>Bugün</button>
+  <button data-sekme="takvim"><span>🗓️</span>Takvim</button>
   <button data-sekme="konular"><span>📚</span>Konular</button>
   <button data-sekme="kayit"><span>✍️</span>Kayıt</button>
   <button data-sekme="istatistik"><span>📊</span>İstatistik</button>
   <button data-sekme="ayarlar"><span>⚙️</span>Ayarlar</button>
 </nav>
 <script src="konular.js"></script>
+<script src="takvim.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
