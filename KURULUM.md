@@ -15,7 +15,7 @@
 2. **Ayarlar** sekmesine geç:
    - "Google Apps Script adresi" kutusuna 1. adımdaki URL'yi yapıştır.
    - "Anahtar" kutusuna çizelgedeki **Ayarlar** sayfasının **B1** hücresindeki değeri yaz.
-   - **Kaydet ve senkronla**'ya bas. Üstte "Senkron tamam · 37 yeni soru" yazmalı.
+   - **Kaydet ve senkronla**'ya bas. Üstte "Senkron tamam" ve gelen yeni soru sayısı yazmalı.
 3. Chrome menüsünden (⋮) **Ana ekrana ekle** veya **Uygulamayı yükle**'yi seç. Artık ikonla açılır ve internetsiz çalışır.
 
 ## Günlük kullanım
