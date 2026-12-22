@@ -88,6 +88,37 @@ function doGet(e) {
   }
 }
 
+var GUNLUK_SORU = 15;
+
+/**
+ * Kaç çalışma günü geride: son 7 tamamlanmış günde beklenen soru ile çözülen sorunun farkı / günlük hedef.
+ * Bugün, Pazar günleri ve takvim başlamadan önceki günler beklenene katılmaz. Önde olunca negatif döner.
+ */
+function gerideGun() {
+  var TZ = "Europe/Istanbul", GUN = 864e5;
+  function gun(v) { // Date veya ISO metin -> İstanbul günü; yalnız tarih olan metin olduğu gibi kalır
+    if (!(v instanceof Date) && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v);
+    var d = v instanceof Date ? v : new Date(v);
+    return isNaN(d) ? "" : Utilities.formatDate(d, TZ, "yyyy-MM-dd");
+  }
+  var takvim = satirlar_(SAYFA.TAKVIM, true);
+  var baslangic = takvim.length ? iso_(takvim[0][1]).slice(0, 10) : "";
+  var bugun = new Date(gun(new Date()) + "T12:00:00Z").getTime();
+  var gunler = {}, beklenen = 0;
+  for (var i = 1; i <= 7; i++) {
+    var d = new Date(bugun - i * GUN), g = d.toISOString().slice(0, 10);
+    if (baslangic && g < baslangic) continue;
+    gunler[g] = true;
+    if (d.getUTCDay() !== 0) beklenen += GUNLUK_SORU;
+  }
+  var cozulen = 0;
+  satirlar_(SAYFA.CEVAP).forEach(function (r) { if (gunler[gun(r[0])]) cozulen++; });
+  satirlar_(SAYFA.DIS).forEach(function (r) {
+    if (gunler[gun(r[2])]) cozulen += (Number(r[7]) || 0) + (Number(r[8]) || 0) + (Number(r[9]) || 0);
+  });
+  return Math.round((beklenen - cozulen) / GUNLUK_SORU * 10) / 10;
+}
+
 /** POST {token, olaylar:[...]} → olayları ilgili sayfalara ekler (aynı olay iki kez yazılmaz) */
 function doPost(e) {
   var kilit = LockService.getScriptLock();
@@ -99,7 +130,7 @@ function doPost(e) {
     var gruplar = {};
     (govde.olaylar || []).forEach(function (o) {
       var ad, satir;
-      if (o.tip === "cevap") { ad = SAYFA.CEVAP; satir = [o.zaman, o.id, o.soruId, o.konuNo, o.test, o.secilen, o.dogruMu ? "doğru" : "yanlış", o.emin ? "evet" : "hayır", o.sureSn, o.mod]; }
+      if (o.tip === "cevap") { ad = SAYFA.CEVAP; satir = [o.zaman, o.id, o.soruId, o.konuNo, o.test, o.secilen, !o.secilen ? "boş" : o.dogruMu ? "doğru" : "yanlış", o.emin ? "evet" : "hayır", o.sureSn, o.mod]; }
       else if (o.tip === "dis") { ad = SAYFA.DIS; satir = [o.zaman, o.id, o.tarih, o.konuNo, o.konu, o.test, o.kaynak, o.d, o.y, o.b]; }
       else if (o.tip === "deneme") { ad = SAYFA.DENEME; satir = [o.zaman, o.id, o.tarih, o.tur, o.d, o.y, o.b, o.net, o.sureSn, o.testler]; }
       else if (o.tip === "hata") { ad = SAYFA.HATA; satir = [o.zaman, o.id, o.soruId, o.not, "yeni"]; }
