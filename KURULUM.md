@@ -19,8 +19,11 @@
 3. Chrome menüsünden (⋮) **Ana ekrana ekle** veya **Uygulamayı yükle**'yi seç. Artık ikonla açılır ve internetsiz çalışır.
 
 ## Günlük kullanım
-- Bugün ekranından **Hızlı oturum**'a bas: 12 soru, yaklaşık 10–15 dakika. Günde 3 oturum hedef.
+- Uygulamayı aç, **Başla**'ya bas, bugünün 15 sorusunu çöz. Bu kadar. Tekrarlar ve haftanın konusu soruların içine kendiliğinden karışır.
+- Bitirince "Bugün tamam" yazar. İstersen 15 soru daha çözebilirsin.
+- Takvim, konular, kitaptan çözdüklerin, istatistik, denemeler ve ayarlar **Daha fazla** menüsünde.
 - Cevaplar internet yokken telefonda bekler, internet gelince otomatik gönderilir.
-- Kitaptan veya başka denemeden çözdüklerini **Kayıt** sekmesine gir.
-- Hatalı bir soru görürsen cevaptan sonra **Hatalı soru bildir**'e dokun.
-- Her sabah yeni sorular ve günün planı çizelgeye eklenir, uygulama açılınca kendiliğinden gelir.
+
+## Hatırlatma e-postası (bir kez)
+Apps Script editöründe üstteki fonksiyon listesinden **hatirlatmaKur**'u seç ve **Çalıştır**'a bas, Gmail izni istenirse ver.
+Sonrasında 10:00–22:00 arasında, o günün 15 sorusu bitmediyse e-posta gelir: plana uygunsan 2 saatte bir, 1–3 gün gerideysen saatte bir, 4 gün ve üzeri gerideysen yarım saatte bir. Sorular bitince o gün başka e-posta gelmez.
