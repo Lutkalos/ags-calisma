@@ -94,13 +94,24 @@ var GUNLUK_SORU = 15;
  * Kaç çalışma günü geride: son 7 tamamlanmış günde beklenen soru ile çözülen sorunun farkı / günlük hedef.
  * Bugün, Pazar günleri ve takvim başlamadan önceki günler beklenene katılmaz. Önde olunca negatif döner.
  */
+// Date veya ISO metin -> İstanbul günü; yalnız tarih olan metin olduğu gibi kalır
+function gun_(v) {
+  if (!(v instanceof Date) && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v);
+  var d = v instanceof Date ? v : new Date(v);
+  return isNaN(d) ? "" : Utilities.formatDate(d, "Europe/Istanbul", "yyyy-MM-dd");
+}
+// Verilen günlerde (gunler[g] = true) çözülen soru: uygulama cevapları + Dış Kayıt (D+Y+B)
+function cozulenSoru_(gunler) {
+  var n = 0;
+  satirlar_(SAYFA.CEVAP).forEach(function (r) { if (gunler[gun_(r[0])]) n++; });
+  satirlar_(SAYFA.DIS).forEach(function (r) {
+    if (gunler[gun_(r[2])]) n += (Number(r[7]) || 0) + (Number(r[8]) || 0) + (Number(r[9]) || 0);
+  });
+  return n;
+}
+
 function gerideGun() {
-  var TZ = "Europe/Istanbul", GUN = 864e5;
-  function gun(v) { // Date veya ISO metin -> İstanbul günü; yalnız tarih olan metin olduğu gibi kalır
-    if (!(v instanceof Date) && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v);
-    var d = v instanceof Date ? v : new Date(v);
-    return isNaN(d) ? "" : Utilities.formatDate(d, TZ, "yyyy-MM-dd");
-  }
+  var GUN = 864e5, gun = gun_;
   var takvim = satirlar_(SAYFA.TAKVIM, true);
   var baslangic = takvim.length ? iso_(takvim[0][1]).slice(0, 10) : "";
   var bugun = new Date(gun(new Date()) + "T12:00:00Z").getTime();
@@ -111,11 +122,7 @@ function gerideGun() {
     gunler[g] = true;
     if (d.getUTCDay() !== 0) beklenen += GUNLUK_SORU;
   }
-  var cozulen = 0;
-  satirlar_(SAYFA.CEVAP).forEach(function (r) { if (gunler[gun(r[0])]) cozulen++; });
-  satirlar_(SAYFA.DIS).forEach(function (r) {
-    if (gunler[gun(r[2])]) cozulen += (Number(r[7]) || 0) + (Number(r[8]) || 0) + (Number(r[9]) || 0);
-  });
+  var cozulen = cozulenSoru_(gunler);
   return Math.round((beklenen - cozulen) / GUNLUK_SORU * 10) / 10;
 }
 
@@ -155,4 +162,43 @@ function doPost(e) {
   } finally {
     kilit.releaseLock();
   }
+}
+
+// ---------- Hatırlatma e-postası ----------
+// hatirlatmaKur() bir kez elle çalıştırılır: 30 dakikada bir hatirlat() tetikleyicisi kurar.
+// hatirlat() yalnız 10:00–22:00 (İstanbul) arasında ve bugünün GUNLUK_SORU sorusu bitmediyse e-posta atar.
+// Sıklık geride kalmaya göre artar: plana uygunsa 2 saatte bir, 1–3 gün gerideyse saatte bir,
+// 4 gün ve üzeri gerideyse yarım saatte bir. Bugünün soruları bitince o gün başka e-posta gelmez.
+var UYGULAMA_ADRESI = "https://lutkalos.github.io/ags-calisma/";
+
+function hatirlatmaKur() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "hatirlat") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("hatirlat").timeBased().everyMinutes(30).create();
+}
+
+function hatirlatmaSikligi_(geride) { // dakika
+  return geride >= 4 ? 30 : geride >= 1 ? 60 : 120;
+}
+
+function hatirlat() {
+  var simdi = new Date(), TZ = "Europe/Istanbul";
+  var saat = Number(Utilities.formatDate(simdi, TZ, "H")), dakika = Number(Utilities.formatDate(simdi, TZ, "m"));
+  if (saat < 10 || saat > 22 || (saat === 22 && dakika >= 30)) return;
+  var bugunStr = Utilities.formatDate(simdi, TZ, "yyyy-MM-dd");
+  var gunler = {}; gunler[bugunStr] = true;
+  var cozulen = cozulenSoru_(gunler);
+  if (cozulen >= GUNLUK_SORU) return;
+  var geride = gerideGun();
+  var siklik = hatirlatmaSikligi_(geride);
+  var dakikaNo = (saat - 10) * 60 + (dakika < 30 ? 0 : 30); // tetikleyici yarım saatlik dilime düşer
+  if (dakikaNo % siklik !== 0) return;
+  var kalan = GUNLUK_SORU - cozulen;
+  var konu = cozulen ? "AGS: bugün " + kalan + " soru kaldı" : "AGS: bugünün " + GUNLUK_SORU + " sorusu seni bekliyor";
+  var govde = (cozulen ? "Bugün " + cozulen + " soru çözdün, " + kalan + " soru kaldı." : "Bugün henüz soru çözmedin.") +
+    (geride >= 1 ? " Son günlerde planın yaklaşık " + Math.round(geride) + " gün gerisindesin, bu yüzden hatırlatmalar sıklaştı." : "") +
+    "\n\nUygulamayı aç, Başla'ya bas: " + UYGULAMA_ADRESI +
+    "\n\nBugünün soruları bitince bu e-postalar o gün için durur.";
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), konu, govde);
 }

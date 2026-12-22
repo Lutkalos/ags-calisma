@@ -15,7 +15,7 @@ const TESTLER = [
 const ARALIK = [1, 3, 7, 14, 30, 60]; // kutu -> gün
 const KONU_DURUM = ["Öğrenilmedi", "Video/okuma ile çalıştım", "Soruyla pekişti", "Ustalaştım"];
 const DENEME_2027 = "2027-05-08";
-const SURUM = "1.2.0";
+const SURUM = "1.3.0";
 
 // ---------- Depolama (IndexedDB) ----------
 const db = {
@@ -50,7 +50,7 @@ let D = null; // durum
 const VARSAYILAN = () => ({
   kartlar: {}, kuyruk: [], gunluk: {}, konuDurum: {}, kaynaklar: {}, plan: null, planlar: [], takvim: [],
   denemeler: [], disKayitlar: [], cevapGecmisi: [], konuTarih: {}, yarimDeneme: null,
-  ayarlar: { url: "", token: "", oturumSoru: 12, gunlukOturum: 3, hedef2028: "" },
+  ayarlar: { url: "", token: "", oturumSoru: 15, gunlukSoru: 15, hedef2028: "" },
   sonSenkron: null, sonCekilen: "",
 });
 
@@ -321,62 +321,71 @@ let sekme = "bugun";
 let OTURUM = null; // {sorular, i, mod, dogru, yanlis, bos, cevaplar, baslangic, bitis, soruBas}
 
 function goster() {
-  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("aktif", b.dataset.sekme === sekme));
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("aktif", b.dataset.sekme === (sekme === "bugun" ? "bugun" : "daha")));
   if (OTURUM) return oturumEkrani();
-  ({ bugun: bugunEkrani, takvim: takvimEkrani, konular: konularEkrani, kayit: kayitEkrani, istatistik: istatistikEkrani, ayarlar: ayarlarEkrani })[sekme]();
+  ({ bugun: bugunEkrani, daha: dahaEkrani, takvim: takvimEkrani, konular: konularEkrani, kayit: kayitEkrani, istatistik: istatistikEkrani, ayarlar: ayarlarEkrani })[sekme]();
   window.scrollTo(0, 0);
 }
 
 function bugunEkrani() {
-  const g = gunKaydi(), hedef = D.ayarlar.gunlukOturum, tekrar = tekrarBekleyen().length;
-  const toplam = Object.keys(SORULAR).length, gorulmemis = Object.values(SORULAR).filter((q) => !D.kartlar[q.id]).length;
-  const hs = new Date().getDay(), haftaSonu = hs === 0 || hs === 6;
-  const gun27 = gunFarki(bugun(), DENEME_2027);
-  const h28 = D.ayarlar.hedef2028, eksik = tamDenemeEksigi(), yarim = D.yarimDeneme;
+  const g = gunKaydi(), hedef = D.ayarlar.gunlukSoru, kalan = Math.max(0, hedef - g.soru);
+  const toplam = Object.keys(SORULAR).length, yarim = D.yarimDeneme;
+  const tk = takvimHesapla(), sirada = calisilacakKonular(tk).konular;
   $("#ekran").innerHTML = `
-    <div class="kart">
-      <div class="satir">
-        <div><div class="kucuk">2027 AGS (deneme)</div><div class="buyuk">${gun27 >= 0 ? gun27 + " gün" : "geçti"}</div></div>
-        <div style="text-align:right"><div class="kucuk">2028 AGS (hedef)</div><div class="buyuk">${h28 ? gunFarki(bugun(), h28) + " gün" : "—"}</div></div>
-      </div>
-      ${h28 ? "" : `<div class="kucuk">2028 tarihi açıklanınca Ayarlar'dan girebilirsin.</div>`}
-    </div>
-    <div class="kart">
-      <div class="satir"><h2>Bugünkü hedef</h2><div>🔥 ${seri()} gün seri</div></div>
-      <div class="kucuk">${Math.min(g.oturum, hedef)} / ${hedef} oturum · ${g.soru} soru · ${g.soru ? Math.round(100 * g.dogru / g.soru) : 0}% doğru</div>
-      <div class="ilerleme" style="margin-top:8px"><div style="width:${Math.min(100, 100 * g.oturum / hedef)}%"></div></div>
-      <button class="btn" id="hizli" ${toplam ? "" : "disabled"}>Hızlı oturum (${D.ayarlar.oturumSoru} soru)</button>
-      ${tekrar ? `<button class="btn ikincil" id="tekrar">Sadece tekrarlar (${tekrar} bekliyor)</button>` : `<div class="kucuk" style="margin-top:8px">Bugün tekrar bekleyen soru yok.</div>`}
-      ${haftaSonu ? `<button class="btn ikincil" id="mini">Hafta sonu mini deneme (20 soru)</button>` : ""}
-    </div>
     ${yarim ? `<div class="kart"><h2>Yarım kalan ${yarim.mod === "tam" ? "tam" : "mini"} deneme</h2>
       <div class="kucuk">${Object.values(yarim.secim).filter(Boolean).length} / ${yarim.sorular.length} soru işaretlendi · ${yarim.bitis > Date.now() ? `${Math.ceil((yarim.bitis - Date.now()) / 60000)} dk kaldı` : "süre doldu"}</div>
       <button class="btn" id="yarimDevam">${yarim.bitis > Date.now() ? "Devam et" : "Sonucu gör"}</button>
       <button class="btn ikincil" id="yarimSil">Denemeyi sil</button></div>` : ""}
-    ${haftaKarti()}
-    ${D.plan ? `<div class="kart"><h2>Günün planı</h2><div class="kucuk">${esc(D.plan.tarih)}</div><div class="aciklama">${esc(D.plan.metin)}</div></div>` : ""}
-    <div class="kart">
-      <div class="kucuk">Soru havuzu: ${toplam} soru, ${gorulmemis} tanesi henüz görülmedi.</div>
-      ${toplam ? "" : `<div class="kucuk">Sorular senkronla gelir. Önce Ayarlar'dan senkron adresini gir.</div>`}
-      <details><summary class="kucuk">Diğer çalışma modları</summary>
-        <button class="btn ikincil" id="mini2">Mini deneme (20 soru, 28 dk)</button>
-        <button class="btn ikincil" id="tam" ${eksik.length ? "disabled" : ""}>Tam deneme (80 soru, 110 dk)</button>
-        ${eksik.length ? `<div class="kucuk" style="margin-top:6px">Tam deneme için eksik soru: ${eksik.map((x) => `${x.ad} ${x.eksik}`).join(", ")}. Yeni sorular geldikçe açılır.</div>` : ""}
-      </details>
-      <button class="btn ikincil" id="senk">Şimdi senkronla</button>
-    </div>`;
-  $("#haftaGit")?.addEventListener("click", () => { sekme = "takvim"; goster(); });
-  $("#hizli")?.addEventListener("click", () => oturumBaslat(oturumOlustur(D.ayarlar.oturumSoru), "oturum"));
-  $("#tekrar")?.addEventListener("click", () => oturumBaslat(oturumOlustur(D.ayarlar.oturumSoru, { sadeceTekrar: true }), "tekrar"));
-  $("#mini")?.addEventListener("click", () => oturumBaslat(denemeOlustur("mini"), "mini"));
-  $("#mini2").addEventListener("click", () => oturumBaslat(denemeOlustur("mini"), "mini"));
-  $("#tam").addEventListener("click", () => oturumBaslat(denemeOlustur("tam"), "tam"));
-  $("#senk").addEventListener("click", () => senkron(false));
+    <div class="kart ana">
+      ${kalan ? `<div class="kucuk">Bugünün hedefi</div>
+        <div class="buyuk">${g.soru ? `${kalan} soru kaldı` : `${hedef} soru`}</div>
+        <div class="ilerleme" style="margin:10px 0"><div style="width:${Math.min(100, 100 * g.soru / hedef)}%"></div></div>
+        <button class="btn dev" id="basla" ${toplam ? "" : "disabled"}>${g.soru ? "Devam et" : "Başla"}</button>
+        <div class="kucuk" style="margin-top:8px">Yaklaşık ${kalan} dakika. Tekrarlar ve haftanın konusu içine karışık gelir.</div>`
+      : `<div class="buyuk">✓ Bugün tamam</div>
+        <div class="kucuk">${g.soru} soru · %${Math.round(100 * g.dogru / g.soru)} doğru · 🔥 ${seri()} gün seri</div>
+        <button class="btn ikincil" id="basla">İstersen ${D.ayarlar.oturumSoru} soru daha</button>`}
+      ${toplam ? "" : `<div class="kucuk" style="margin-top:8px">Sorular yükleniyor. İnternete bağlıyken birkaç saniye bekle.</div>`}
+    </div>
+    ${sirada.length ? `<div class="kucuk" style="padding:0 4px">Bu hafta: ${sirada.map((no) => esc(konuAd(no))).join(", ")}</div>` : ""}
+    ${tk?.basladi ? `<div class="kucuk" style="padding:4px">${esc(takvimDurumu(tk))}</div>` : ""}`;
+  $("#basla")?.addEventListener("click", () => oturumBaslat(oturumOlustur(kalan || D.ayarlar.oturumSoru), "oturum"));
   $("#yarimDevam")?.addEventListener("click", () => { OTURUM = D.yarimDeneme; if (OTURUM.bitis > Date.now()) goster(); else denemeBitir(); });
   $("#yarimSil")?.addEventListener("click", async () => {
     if (!confirm("Yarım kalan deneme silinsin mi? İşaretlediğin cevaplar kaydedilmez.")) return;
     D.yarimDeneme = null; await kaydet(); goster();
   });
+}
+
+// "Daha fazla": ana ekrandan kaldırılan her şey burada
+function dahaEkrani() {
+  const tekrar = tekrarBekleyen().length, eksik = tamDenemeEksigi();
+  const gun27 = gunFarki(bugun(), DENEME_2027), h28 = D.ayarlar.hedef2028;
+  const git = (id, ikon, ad, alt) => `<button class="secenek" data-git="${id}"><b>${ikon} ${ad}</b><div class="kucuk">${alt}</div></button>`;
+  $("#ekran").innerHTML = `
+    <div class="kart"><h2>Sayfalar</h2>
+      ${git("takvim", "🗓️", "Takvim", "Haftalık konu planı ve ilerleme")}
+      ${git("konular", "📚", "Konular", "Konu listesi, video ve okuma bağlantıları")}
+      ${git("kayit", "✍️", "Kitaptan çözdüklerim", "Kitap veya başka denemeden çözdüklerini gir")}
+      ${git("istatistik", "📊", "İstatistik", "Doğru oranları, seri ve rozetler")}
+      ${git("ayarlar", "⚙️", "Ayarlar", "Senkron, günlük hedef, yedek")}
+    </div>
+    <div class="kart"><h2>Ek çalışma</h2>
+      <button class="btn ikincil" id="tekrar" ${tekrar ? "" : "disabled"}>Sadece tekrarlar (${tekrar} bekliyor)</button>
+      <button class="btn ikincil" id="mini">Mini deneme (20 soru, 28 dk)</button>
+      <button class="btn ikincil" id="tam" ${eksik.length ? "disabled" : ""}>Tam deneme (80 soru, 110 dk)</button>
+      ${eksik.length ? `<div class="kucuk" style="margin-top:6px">Tam deneme için eksik soru: ${eksik.map((x) => `${x.ad} ${x.eksik}`).join(", ")}. Yeni sorular geldikçe açılır.</div>` : ""}
+      <button class="btn ikincil" id="senk">Şimdi senkronla</button>
+    </div>
+    <div class="kart"><div class="satir">
+      <div><div class="kucuk">2027 AGS (deneme)</div><div class="buyuk">${gun27 >= 0 ? gun27 + " gün" : "geçti"}</div></div>
+      <div style="text-align:right"><div class="kucuk">2028 AGS (hedef)</div><div class="buyuk">${h28 ? gunFarki(bugun(), h28) + " gün" : "—"}</div></div>
+    </div></div>`;
+  document.querySelectorAll("[data-git]").forEach((b) => b.addEventListener("click", () => { sekme = b.dataset.git; goster(); }));
+  $("#tekrar").addEventListener("click", () => oturumBaslat(oturumOlustur(D.ayarlar.oturumSoru, { sadeceTekrar: true }), "tekrar"));
+  $("#mini").addEventListener("click", () => oturumBaslat(denemeOlustur("mini"), "mini"));
+  $("#tam").addEventListener("click", () => oturumBaslat(denemeOlustur("tam"), "tam"));
+  $("#senk").addEventListener("click", () => senkron(false));
 }
 
 function oturumBaslat(sorular, mod) {
@@ -545,14 +554,6 @@ function yeniRozetler() {
   return yeni.length ? `<div style="margin-top:8px">${yeni.map((r) => `<span class="rozet">🏅 ${esc(r)}</span>`).join("")}</div>` : "";
 }
 
-function haftaKarti() {
-  const tk = takvimHesapla(), h = tk?.simdi;
-  if (!h) return "";
-  return `<div class="kart"><div class="satir"><h2>Hafta ${h.hafta} · ${esc(h.evre)}</h2><span class="kucuk">${h.bitis.slice(8)}.${h.bitis.slice(5, 7)}'e kadar</span></div>
-    ${h.konuNolar.length ? h.konuNolar.map((no) => `<div class="kucuk">${durumIsareti(no)} ${esc(konuAd(no))} <span class="etiket">${esc(konuTest(no))}</span></div>`).join("") : `<div class="kucuk">${esc(h.not || "Bu hafta yeni konu yok.")}</div>`}
-    <div class="kucuk" style="margin-top:6px">${esc(takvimDurumu(tk))}</div>
-    <button class="btn ikincil" id="haftaGit">Haftalık takvimi aç</button></div>`;
-}
 function durumIsareti(no) { return ["○", "◔", "◑", "●"][Math.max(D.konuDurum[no] || 0, konuBitti(no, 1, konuKanitlari()) ? 2 : 0)]; }
 
 function takvimEkrani() {
@@ -695,7 +696,7 @@ function ayarlarEkrani() {
     </div>
     <div class="kart"><h2>Çalışma</h2>
       <label>Oturum başına soru</label><input id="aSoru" type="number" min="5" max="40" value="${a.oturumSoru}">
-      <label>Günlük oturum hedefi</label><input id="aOturum" type="number" min="1" max="10" value="${a.gunlukOturum}">
+      <label>Günlük soru hedefi</label><input id="aGunluk" type="number" min="5" max="100" value="${a.gunlukSoru}">
       <label>2028 AGS tarihi (açıklanınca)</label><input id="aHedef" type="date" value="${esc(a.hedef2028)}">
     </div>
     <button class="btn" id="aKaydet">Kaydet ve senkronla</button>
@@ -703,7 +704,7 @@ function ayarlarEkrani() {
     <div class="kucuk" style="margin-top:10px">Sürüm ${SURUM}</div>`;
   $("#aKaydet").addEventListener("click", async () => {
     a.url = $("#aUrl").value.trim(); a.token = $("#aToken").value.trim();
-    a.oturumSoru = Math.max(5, +$("#aSoru").value || 12); a.gunlukOturum = Math.max(1, +$("#aOturum").value || 3);
+    a.oturumSoru = Math.max(5, +$("#aSoru").value || 15); a.gunlukSoru = Math.max(5, +$("#aGunluk").value || 15);
     a.hedef2028 = $("#aHedef").value;
     await kaydet(); senkron(false);
   });
@@ -726,6 +727,7 @@ document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click
   await db.ac();
   D = Object.assign(VARSAYILAN(), (await db.al("durum")) || {});
   D.ayarlar = Object.assign(VARSAYILAN().ayarlar, D.ayarlar);
+  if (!D.ayarlar.sade) { D.ayarlar.sade = true; D.ayarlar.oturumSoru = 15; D.ayarlar.gunlukSoru = 15; delete D.ayarlar.gunlukOturum; await kaydet(); } // 1.3.0: günlük hedef 15 soru
   SORULAR = (await db.al("sorular")) || {};
   // Kurulum bağlantısı: ...#url=...&token=... ile açılırsa ayarları doldur
   const h = new URLSearchParams(location.hash.slice(1));
