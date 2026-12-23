@@ -21,7 +21,8 @@
 ## Günlük kullanım
 - Uygulamayı aç, **Başla**'ya bas, bugünün 15 sorusunu çöz. Bu kadar. Tekrarlar ve haftanın konusu soruların içine kendiliğinden karışır.
 - Bitirince "Bugün tamam" yazar. İstersen 15 soru daha çözebilirsin.
-- Takvim, konular, kitaptan çözdüklerin, istatistik, denemeler ve ayarlar **Daha fazla** menüsünde.
+- Takvim, konular, kitaptan çözdüklerin, istatistik, denemeler, çıkmış sorular ve ayarlar **Daha fazla** menüsünde.
+- **Çıkmış sorular**'da soru ÖSYM'nin PDF'inde açılır; uygulamaya dönüp cevabını işaretle. Bu bölüm internet ister, yanlışların tekrarı da aynı sayfadadır.
 - Cevaplar internet yokken telefonda bekler, internet gelince otomatik gönderilir.
 
 ## Hatırlatma e-postası (bir kez)

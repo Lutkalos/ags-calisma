@@ -36,6 +36,10 @@
   .ilerleme { height:8px; background:var(--kenar); border-radius:99px; overflow:hidden; }
   .ilerleme > div { height:100%; background:var(--mavi); }
   .aciklama { background:#f8fafc; border-left:3px solid var(--mavi); padding:10px; margin-top:10px; font-size:14px; white-space:pre-wrap; }
+  .harfler { display:flex; gap:8px; }
+  .harfler .secenek { text-align:center; padding:16px 0; }
+  .koken { font-size:13px; padding:8px 10px; margin-top:8px; border-radius:8px; background:#f1f5f9; }
+  .koken.cikmis { background:#fef9c3; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
   td, th { padding:6px 4px; border-bottom:1px solid var(--kenar); text-align:left; }
   select, input, textarea { font-size:15px; padding:8px; border:1px solid var(--kenar); border-radius:8px; width:100%; }
@@ -63,6 +67,7 @@
 </nav>
 <script src="konular.js"></script>
 <script src="takvim.js"></script>
+<script src="cikmis.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -15,7 +15,7 @@ const TESTLER = [
 const ARALIK = [1, 3, 7, 14, 30, 60]; // kutu -> gün
 const KONU_DURUM = ["Öğrenilmedi", "Video/okuma ile çalıştım", "Soruyla pekişti", "Ustalaştım"];
 const DENEME_2027 = "2027-05-08";
-const SURUM = "1.3.0";
+const SURUM = "1.4.0";
 
 // ---------- Depolama (IndexedDB) ----------
 const db = {
@@ -244,6 +244,34 @@ function denemeOlustur(tur) {
   return secilen;
 }
 
+// ---------- Çıkmış sorular ----------
+// cikmis.js yalnız konum bilgisi tutar: kitapçık adresi, sayfa, soru numarası, resmî doğru şık ve konu.
+// Soru metni telif nedeniyle uygulamada yoktur; soru ÖSYM'nin kendi PDF'inde açılır.
+// Kartları D.kartlar'da "C-" önekiyle durur; SORULAR'da olmadıkları için internetsiz günlük oturuma karışmazlar.
+const CIKMIS_SORULAR = {};
+CIKMIS.forEach((s) => s.sorular.forEach(([no, sayfa, dogru, test, konuNo]) => {
+  const id = `C-${s.id}-${no}`;
+  CIKMIS_SORULAR[id] = { id, konuNo, test: TESTLER[test].ad, dogru, cikmis: { sinavId: s.id, ad: s.ad, yil: s.yil, url: s.url, no, sayfa } };
+}));
+const cikmisAd = (c) => `${c.yil} ${c.ad}`;
+function kokenHtml(q) {
+  return q.cikmis
+    ? `<div class="koken cikmis">📌 <b>Çıkmış soru</b> · ${esc(cikmisAd(q.cikmis))}, ${q.cikmis.no}. soru${
+        q.cikmis.yil < 2018 && ["Türkiye Coğrafyası", "Mevzuat"].includes(q.test) ? "<br>Eski tarihli soru: rakamlar ve kurallar sonradan değişmiş olabilir." : ""}</div>`
+    : `<div class="koken">✏️ <b>Özgün soru</b> · Çıkmış soru değil, sınav tarzında yazıldı</div>`;
+}
+function cikmisBekleyen() {
+  const b = bugun();
+  return Object.values(CIKMIS_SORULAR).filter((q) => D.kartlar[q.id] && D.kartlar[q.id].sonraki <= b)
+    .sort((x, y) => D.kartlar[x.id].sonraki.localeCompare(D.kartlar[y.id].sonraki));
+}
+// Aynı kitapçığın soruları arka arkaya gelir ki PDF bir kez açılsın
+function cikmisOturum(suz, n) {
+  const yeni = Object.values(CIKMIS_SORULAR).filter((q) => suz(q) && !D.kartlar[q.id]);
+  const kitap = karistir([...new Set(yeni.map((q) => q.cikmis.sinavId))]);
+  return kitap.flatMap((k) => yeni.filter((q) => q.cikmis.sinavId === k)).slice(0, n);
+}
+
 // ---------- Cevap işleme ----------
 function cevapKaydet(q, secilen, emin, sureSn, mod) {
   const dogruMu = secilen === q.dogru;
@@ -323,7 +351,7 @@ let OTURUM = null; // {sorular, i, mod, dogru, yanlis, bos, cevaplar, baslangic,
 function goster() {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("aktif", b.dataset.sekme === (sekme === "bugun" ? "bugun" : "daha")));
   if (OTURUM) return oturumEkrani();
-  ({ bugun: bugunEkrani, daha: dahaEkrani, takvim: takvimEkrani, konular: konularEkrani, kayit: kayitEkrani, istatistik: istatistikEkrani, ayarlar: ayarlarEkrani })[sekme]();
+  ({ bugun: bugunEkrani, daha: dahaEkrani, cikmis: cikmisEkrani, takvim: takvimEkrani, konular: konularEkrani, kayit: kayitEkrani, istatistik: istatistikEkrani, ayarlar: ayarlarEkrani })[sekme]();
   window.scrollTo(0, 0);
 }
 
@@ -366,6 +394,7 @@ function dahaEkrani() {
     <div class="kart"><h2>Sayfalar</h2>
       ${git("takvim", "🗓️", "Takvim", "Haftalık konu planı ve ilerleme")}
       ${git("konular", "📚", "Konular", "Konu listesi, video ve okuma bağlantıları")}
+      ${git("cikmis", "📌", "Çıkmış sorular", "KPSS, AGS ve benzer sınavlardan gerçek sorular")}
       ${git("kayit", "✍️", "Kitaptan çözdüklerim", "Kitap veya başka denemeden çözdüklerini gir")}
       ${git("istatistik", "📊", "İstatistik", "Doğru oranları, seri ve rozetler")}
       ${git("ayarlar", "⚙️", "Ayarlar", "Senkron, günlük hedef, yedek")}
@@ -386,6 +415,30 @@ function dahaEkrani() {
   $("#mini").addEventListener("click", () => oturumBaslat(denemeOlustur("mini"), "mini"));
   $("#tam").addEventListener("click", () => oturumBaslat(denemeOlustur("tam"), "tam"));
   $("#senk").addEventListener("click", () => senkron(false));
+}
+
+function cikmisEkrani() {
+  const hepsi = Object.values(CIKMIS_SORULAR), bekleyen = cikmisBekleyen(), n = D.ayarlar.oturumSoru;
+  const cozulen = (l) => l.filter((q) => D.kartlar[q.id]).length;
+  const dugme = (tur, deger, ad, l) => { const c = cozulen(l);
+    return `<button class="secenek" data-${tur}="${esc(deger)}" ${c < l.length ? "" : "disabled"}><b>${esc(ad)}</b><div class="kucuk">${c} / ${l.length} çözüldü</div></button>`; };
+  $("#ekran").innerHTML = `
+    <div class="kart"><h2>Çıkmış sorular</h2>
+      <div class="kucuk">${hepsi.length} soru. Soru ÖSYM'nin PDF'inde açılır, cevabını burada işaretlersin. İnternet gerekir.</div>
+      <button class="btn ikincil" id="cTekrar" ${bekleyen.length ? "" : "disabled"}>Tekrarlar (${bekleyen.length} bekliyor)</button>
+    </div>
+    <div class="kart"><h2>Derse göre</h2>
+      ${TESTLER.map((t) => [t, hepsi.filter((q) => q.test === t.ad)]).filter(([, l]) => l.length).map(([t, l]) => dugme("ders", t.ad, t.ad, l)).join("")}
+    </div>
+    <div class="kart"><h2>Sınava göre</h2>
+      ${["AGS", "KPSS", "EKYS", "TYT", "ALES", "DGS"].map((tur) => {
+        const l = CIKMIS.filter((s) => s.ad.startsWith(tur)); // cikmis.js yeniden eskiye sıralıdır
+        return `<details><summary><b>${tur}</b> <span class="kucuk">· ${l.reduce((a, s) => a + s.sorular.length, 0)} soru</span></summary>
+          ${l.map((s) => dugme("sinav", s.id, `${cikmisAd(s)}${s.tam ? "" : " (ÖSYM'nin açtığı kısım)"}`, hepsi.filter((q) => q.cikmis.sinavId === s.id))).join("")}</details>`; }).join("")}
+    </div>`;
+  $("#cTekrar").addEventListener("click", () => oturumBaslat(bekleyen.slice(0, n), "cikmis"));
+  document.querySelectorAll("[data-ders]").forEach((b) => b.addEventListener("click", () => oturumBaslat(cikmisOturum((q) => q.test === b.dataset.ders, n), "cikmis")));
+  document.querySelectorAll("[data-sinav]").forEach((b) => b.addEventListener("click", () => oturumBaslat(cikmisOturum((q) => q.cikmis.sinavId === b.dataset.sinav, n), "cikmis")));
 }
 
 function oturumBaslat(sorular, mod) {
@@ -409,17 +462,19 @@ function oturumEkrani() {
     <div class="kart">
       <div class="satir kucuk"><span>Soru ${o.i + 1} / ${o.sorular.length}</span><button class="secenek" style="width:auto;margin:0;padding:4px 10px" id="cik">Bitir</button></div>
       <div class="ilerleme" style="margin:8px 0"><div style="width:${100 * o.i / o.sorular.length}%"></div></div>
-      <span class="etiket">${esc(t ? t.kisa : q.test)}</span><span class="etiket">${esc(q.altKonu)}</span>
+      <span class="etiket">${esc(t ? t.kisa : q.test)}</span>${q.cikmis ? "" : `<span class="etiket">${esc(q.altKonu)}</span>`}
       ${D.kartlar[q.id] && !cevap ? `<span class="etiket">Tekrar</span>` : ""}
-      <div class="soru">${esc(q.soru)}</div>
-      <div id="secenekler">${q.secenekler.map((s, k) => {
+      ${q.cikmis ? `<div class="soru"><b>${esc(cikmisAd(q.cikmis))}</b>\nPDF'in ${q.cikmis.sayfa}. sayfası, <b>${q.cikmis.no}. soru</b></div>
+        <a class="btn" style="text-align:center;text-decoration:none;margin-bottom:10px" href="${esc(q.cikmis.url)}#page=${q.cikmis.sayfa}" target="_blank" rel="noopener">Soruyu ÖSYM PDF'inde aç</a>` : `<div class="soru">${esc(q.soru)}</div>`}
+      <div id="secenekler" class="${q.cikmis ? "harfler" : ""}">${(q.cikmis ? ["", "", "", "", ""] : q.secenekler).map((s, k) => {
         const h = "ABCDE"[k];
         let c = "";
         if (cevap) { if (h === q.dogru) c = "dogru"; else if (h === cevap.secilen) c = "yanlis"; }
-        return `<button class="secenek ${c}" data-h="${h}" ${cevap ? "disabled" : ""}><b>${h})</b> ${esc(s)}</button>`;
+        return `<button class="secenek ${c}" data-h="${h}" ${cevap ? "disabled" : ""}><b>${h}${q.cikmis ? "" : ")"}</b> ${esc(s)}</button>`;
       }).join("")}</div>
       ${cevap ? `
-        <div class="aciklama"><b>${cevap.dogruMu ? "Doğru ✓" : "Yanlış ✗ Doğru cevap: " + q.dogru}</b>\n${esc(q.aciklama)}</div>
+        <div class="aciklama"><b>${cevap.dogruMu ? "Doğru ✓" : "Yanlış ✗ Doğru cevap: " + q.dogru}</b>${q.cikmis ? "" : `\n${esc(q.aciklama)}`}</div>
+        ${kokenHtml(q)}
         ${cevap.dogruMu ? `<label style="display:flex;gap:8px;align-items:center;color:#0f172a"><input type="checkbox" id="emin" style="width:auto" ${cevap.emin ? "" : "checked"}> Emin değildim (yarın tekrar sor)</label>` : ""}
         <details><summary class="kucuk">Hatalı soru bildir</summary>
           <textarea id="hataNot" rows="2" placeholder="Ne hatalı? (ör. cevap anahtarı yanlış)"></textarea>
@@ -507,7 +562,7 @@ async function denemeBitir() {
       ${TESTLER.filter((t) => testSonuc[t.ad]).map((t) => { const r = testSonuc[t.ad];
         return `<tr><td>${t.kisa}</td><td>${r.d}</td><td>${r.y}</td><td>${r.b}</td><td>${(r.d - r.y / 4).toFixed(2)}</td></tr>`; }).join("")}
       </table>
-      <div class="kucuk" style="margin-top:8px">Yanlış ve boş bıraktığın sorular yarın tekrar listende olacak.</div>
+      <div class="kucuk" style="margin-top:8px">Yanlış ve boş bıraktığın sorular yarın tekrar listende olacak. Denemedeki soruların hepsi özgündür, çıkmış soru değildir.</div>
       <button class="btn" id="tamam">Tamam</button></div>`;
   $("#tamam").addEventListener("click", () => { sekme = "bugun"; goster(); });
   senkron();
@@ -522,10 +577,10 @@ async function oturumBitir() {
   $("#ekran").innerHTML = `
     <div class="kart"><h2>Oturum bitti</h2>
       <div class="buyuk">${d} / ${cevaplanan.length}</div>
-      <div class="kucuk">Yanlışların ve emin olmadıkların yarın tekrar gelecek. 🔥 ${seri()} gün seri</div>
+      <div class="kucuk">${o.mod === "cikmis" ? "Yanlışların yarın Çıkmış sorular sayfasındaki Tekrarlar düğmesinde olacak." : "Yanlışların ve emin olmadıkların yarın tekrar gelecek."} 🔥 ${seri()} gün seri</div>
       ${yeniRozetler()}
       <button class="btn" id="tamam">Tamam</button></div>`;
-  $("#tamam").addEventListener("click", () => { sekme = "bugun"; goster(); });
+  $("#tamam").addEventListener("click", () => { sekme = o.mod === "cikmis" ? "cikmis" : "bugun"; goster(); });
   senkron();
 }
 
