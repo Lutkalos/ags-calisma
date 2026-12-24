@@ -15,7 +15,7 @@ const TESTLER = [
 const ARALIK = [1, 3, 7, 14, 30, 60]; // kutu -> gün
 const KONU_DURUM = ["Öğrenilmedi", "Video/okuma ile çalıştım", "Soruyla pekişti", "Ustalaştım"];
 const DENEME_2027 = "2027-05-08";
-const SURUM = "1.4.0";
+const SURUM = "1.5.0";
 
 // ---------- Depolama (IndexedDB) ----------
 const db = {
@@ -98,6 +98,9 @@ function takvim() { return D.takvim && D.takvim.length ? D.takvim : TAKVIM_VARSA
 //  - Önde: sonraki konular öne gelir, tur erken biter.
 //  - Geride: kalan konular turun kalan haftalarına bölünür (önce tampon hafta da kullanılır), haftalık konu sayısı artar.
 const TUR_OLCUT = { 1: { soru: 10, basari: 0.5 }, 2: { soru: 20, basari: 0.6 }, 3: { soru: 30, basari: 0.7 } };
+// 3. turda iki kez geçen (en çok çıkan) konunun ikinci geçişi için bu kadar soru daha gerekir
+const EK_TEKRAR_SORU = 10;
+const ekSayisi = (h, no) => h.ekler?.[no] || 0;
 const EK_KONU_SINIRI = 3; // sıkışınca haftaya en çok bu kadar konu eklenir
 const turNo = (h) => +(/^(\d)\. tur/.exec(h.evre) || [])[1] || 0;
 
@@ -112,31 +115,44 @@ function konuKanitlari(once) {
   D.disKayitlar.forEach((x) => ekle(x.konuNo, x.tarih, x.d, x.d + x.y + x.b));
   return k;
 }
-function konuBitti(no, tur, kanit, once) {
+function konuBitti(no, tur, kanit, once, ek = 0) {
   const durum = D.konuDurum[no] || 0, isaretTarihi = D.konuTarih[no] || "";
   if (durum > tur && (!once || isaretTarihi < once)) return true; // "Soruyla pekişti" 1. turu, "Ustalaştım" 2. turu bitirir
   const o = TUR_OLCUT[tur], c = kanit[no] || [];
-  if (c.reduce((a, x) => a + x.n, 0) < o.soru) return false;
+  if (c.reduce((a, x) => a + x.n, 0) < o.soru + ek * EK_TEKRAR_SORU) return false;
   // Başarı, en yeni kayıtlardan en az 10 soruya bakılarak ölçülür
   let n = 0, d = 0;
   for (const x of [...c].sort((x, y) => y.tarih.localeCompare(x.tarih))) { n += x.n; d += x.d; if (n >= 10) break; }
   return d / n >= o.basari;
 }
+// Aynı turda ikinci kez geçen konuları haftasında işaretler: { ekler: { konuNo: 1 } }
+function ekleriIsaretle(plan) {
+  const sayac = {};
+  return plan.map((h) => {
+    const ekler = {};
+    h.konuNolar.forEach((no) => {
+      const a = `${turNo(h)}-${no}`, n = sayac[a] || 0;
+      if (n) ekler[no] = n;
+      sayac[a] = n + 1;
+    });
+    return Object.keys(ekler).length ? { ...h, ekler } : h;
+  });
+}
 function takvimHesapla(tarih = bugun()) {
-  const plan = takvim();
+  const plan = ekleriIsaretle(takvim());
   if (!plan.length) return null;
   const basladi = tarih >= plan[0].baslangic;
   const i0 = basladi ? plan.findIndex((h) => h.baslangic <= tarih && tarih <= h.bitis) : 0;
   if (i0 < 0) return { haftalar: plan, simdi: null, basladi, fark: 0 };
   const once = basladi ? plan[i0].baslangic : gunEkle(tarih, 1), kanit = konuKanitlari(once);
-  const haftalar = plan.map((h, i) => (i < i0 ? h : { ...h, konuNolar: [] }));
+  const haftalar = plan.map((h, i) => (i < i0 ? h : { ...h, konuNolar: [], ekler: {} }));
   const gecilen = new Set(); // süresi dolan turlar: bitmeyen konuları sonraki turda sürer, gerilik hesabına girmez
   let p = i0, aktif = null, biten = 0;
   for (const tur of [1, 2, 3]) {
     const turHaftalari = plan.map((h, i) => i).filter((i) => turNo(plan[i]) === tur);
     if (!turHaftalari.length) continue;
-    const konular = turHaftalari.flatMap((i) => plan[i].konuNolar);
-    const kalan = konular.filter((no) => !konuBitti(no, tur, kanit, once));
+    const konular = turHaftalari.flatMap((i) => plan[i].konuNolar.map((no) => ({ no, ek: ekSayisi(plan[i], no) })));
+    const kalan = konular.filter((x) => !konuBitti(x.no, tur, kanit, once, x.ek));
     if (!kalan.length) { if (!aktif) biten += konular.length; continue; }
     const son = turHaftalari[turHaftalari.length - 1];
     const temel = Math.max(...turHaftalari.map((i) => plan[i].konuNolar.length));
@@ -154,7 +170,10 @@ function takvimHesapla(tarih = bugun()) {
     // Sığmayan konu kaybolmaz: bir sonraki turun listesinde zaten vardır
     for (let k = 0, j = 0; k < kalan.length && j < yer.length; j++, k += kota) {
       const i = yer[j];
-      haftalar[i] = { ...haftalar[i], evre: plan[turHaftalari[0]].evre, konuNolar: kalan.slice(k, k + kota) };
+      // Aynı haftaya düşen iki geçiş tek satır olur, fazla soru şartı kalır
+      const ekler = {}, dilim = kalan.slice(k, k + kota);
+      dilim.forEach((x) => { ekler[x.no] = Math.max(ekler[x.no] || 0, x.ek); });
+      haftalar[i] = { ...haftalar[i], evre: plan[turNo(plan[i]) === tur ? i : turHaftalari[0]].evre, konuNolar: [...new Set(dilim.map((x) => x.no))], ekler };
       p = i + 1; bitis = haftalar[i].bitis;
     }
     aktif ||= { tur, temel, kota, bitis };
@@ -170,7 +189,7 @@ function haftaBul(tarih = bugun()) { return takvimHesapla(tarih)?.simdi || null;
 function calisilacakKonular(tk = takvimHesapla()) {
   if (!tk?.simdi) return { konular: [], onde: false };
   const kanit = konuKanitlari();
-  const acik = (h) => h.konuNolar.filter((no) => !konuBitti(no, turNo(h) || 1, kanit));
+  const acik = (h) => h.konuNolar.filter((no) => !konuBitti(no, turNo(h) || 1, kanit, undefined, ekSayisi(h, no)));
   const bu = acik(tk.simdi);
   if (bu.length || !tk.simdi.konuNolar.length) return { konular: bu, onde: false };
   for (const h of tk.haftalar.slice(tk.haftalar.indexOf(tk.simdi) + 1)) { const k = acik(h); if (k.length) return { konular: k, onde: true }; }
@@ -616,7 +635,7 @@ function takvimEkrani() {
   const sirada = calisilacakKonular(tk);
   const kalanGun = h ? gunFarki(b, h.bitis) + 1 : 0;
   const haftaSatiri = (x) => {
-    const bitti = x.konuNolar.filter((no) => konuBitti(no, turNo(x) || 1, kanit)).length;
+    const bitti = x.konuNolar.filter((no) => konuBitti(no, turNo(x) || 1, kanit, undefined, ekSayisi(x, no))).length;
     const simdi = h && x.hafta === h.hafta;
     return `<details ${simdi ? "open" : ""} style="${simdi ? "background:#fef9c3;border-radius:8px;padding:0 6px" : ""}">
       <summary><b>H${x.hafta}</b> <span class="kucuk">${x.baslangic.slice(8)}.${x.baslangic.slice(5, 7)}–${x.bitis.slice(8)}.${x.bitis.slice(5, 7)}.${x.bitis.slice(2, 4)} · ${esc(x.evre)}${x.konuNolar.length ? ` · ${bitti}/${x.konuNolar.length}` : ""}</span></summary>
@@ -635,7 +654,7 @@ function takvimEkrani() {
       ${h.konuNolar.map((no) => { const s = konuIstatistik(no), kay = (D.kaynaklar[no] || [])[0];
         return `<div style="border-top:1px solid var(--kenar);padding:8px 0;margin-top:8px">
           <div><b>${esc(konuAd(no))}</b> <span class="etiket">${esc(konuTest(no))}</span></div>
-          <div class="kucuk">${s.n ? `${Math.round(100 * s.d / s.n)}% doğru (${s.n} soru${s.b ? `, ${s.b} boş` : ""})` : s.b ? `${s.b} boş` : "Henüz soru çözülmedi"}${konuBitti(no, turNo(h) || 1, kanit) ? " · ✅ bitti" : ""}</div>
+          <div class="kucuk">${s.n ? `${Math.round(100 * s.d / s.n)}% doğru (${s.n} soru${s.b ? `, ${s.b} boş` : ""})` : s.b ? `${s.b} boş` : "Henüz soru çözülmedi"}${konuBitti(no, turNo(h) || 1, kanit, undefined, ekSayisi(h, no)) ? " · ✅ bitti" : ""}</div>
           <select data-konu="${no}" style="margin-top:6px">${KONU_DURUM.map((ad, i) => `<option value="${i}" ${(D.konuDurum[no] || 0) === i ? "selected" : ""}>${ad}</option>`).join("")}</select>
           <div class="satir" style="margin-top:6px">
             ${kay ? `<a class="btn ikincil" style="text-align:center;text-decoration:none;margin:0" href="${esc(kay.url)}" target="_blank" rel="noopener">▶ Konu anlatımı</a>` : ""}
@@ -650,7 +669,7 @@ function takvimEkrani() {
     ${gelecek.length ? `<div class="kart"><h2>Gelecek haftalar</h2>${gelecek.map(haftaSatiri).join("")}</div>` : ""}
     <div class="kart"><h2>Tüm takvim</h2>
       <div class="kucuk">○ öğrenilmedi · ◔ çalıştım · ◑ pekişti · ● ustalaştım</div>
-      <div class="kucuk">1. turda bir konu, en az 10 soru ve %50 başarıyla biter. Takvim her Pazartesi biten konulara göre yenilenir.</div>
+      <div class="kucuk">1. turda her ders kendi kanalının video sırasıyla ilerler. Bir konu en az 10 soru ve %50 başarıyla biter. Takvim her Pazartesi biten konulara göre yenilenir.</div>
       ${t.map(haftaSatiri).join("")}
     </div>`;
   document.querySelectorAll("select[data-konu]").forEach((s) => s.addEventListener("change", async () => {
