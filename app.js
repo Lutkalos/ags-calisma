@@ -118,7 +118,9 @@ function konuKanitlari(once) {
 function konuBitti(no, tur, kanit, once, ek = 0) {
   const durum = D.konuDurum[no] || 0, isaretTarihi = D.konuTarih[no] || "";
   if (durum > tur && (!once || isaretTarihi < once)) return true; // "Soruyla pekişti" 1. turu, "Ustalaştım" 2. turu bitirir
-  const o = TUR_OLCUT[tur], c = kanit[no] || [];
+  // 1. tur videoyla başlar: takvimden önce çözülen ısınma soruları konuyu bitirmez (yoksa kanal ortadan başlar)
+  const baslangic = tur === 1 ? takvim()[0]?.baslangic || "" : "";
+  const o = TUR_OLCUT[tur], c = (kanit[no] || []).filter((x) => x.tarih >= baslangic);
   if (c.reduce((a, x) => a + x.n, 0) < o.soru + ek * EK_TEKRAR_SORU) return false;
   // Başarı, en yeni kayıtlardan en az 10 soruya bakılarak ölçülür
   let n = 0, d = 0;
@@ -198,7 +200,7 @@ function calisilacakKonular(tk = takvimHesapla()) {
 const trTarih = (s) => `${s.slice(8)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
 function takvimDurumu(tk) {
   if (!tk?.simdi) return "";
-  if (!tk.basladi) return `Takvim ${trTarih(tk.simdi.baslangic)} tarihinde başlıyor. Şimdiden bitirdiğin konular sayılır.`;
+  if (!tk.basladi) return `Takvim ${trTarih(tk.simdi.baslangic)} tarihinde başlıyor. O güne kadar çözdüklerin ısınma sayılır, konular ilk videodan başlar.`;
   const son = tk.bitis ? ` ${tk.tur}. turun tahmini bitişi: ${trTarih(tk.bitis)}.` : "";
   if (tk.fark > 0) return `Planın ${tk.fark} konu önündesin, sonraki konular öne alındı.${son}`;
   if (tk.fark < 0) return `Planın ${-tk.fark} konu gerisindesin. ${tk.kota > tk.temel ? `Kalan konular sıkıştı: haftada ${tk.temel} yerine ${tk.kota} konu.` : "Kalan haftalar yetiyor, haftalık konu sayısı aynı kaldı."}${son}`;
