@@ -1,5 +1,5 @@
 // Uygulama kabuğunu önbelleğe alır; internet yokken de açılır.
-const CACHE = "ags-v6";
+const CACHE = "ags-v7";
 const SHELL = [
   "./",
   "index.html",

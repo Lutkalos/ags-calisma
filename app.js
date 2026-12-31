@@ -15,7 +15,7 @@ const TESTLER = [
 const ARALIK = [1, 3, 7, 14, 30, 60]; // kutu -> gün
 const KONU_DURUM = ["Öğrenilmedi", "Video/okuma ile çalıştım", "Soruyla pekişti", "Ustalaştım"];
 const DENEME_2027 = "2027-05-08";
-const SURUM = "1.5.0";
+const SURUM = "1.6.0";
 
 // ---------- Depolama (IndexedDB) ----------
 const db = {
@@ -293,6 +293,18 @@ function cikmisOturum(suz, n) {
   return kitap.flatMap((k) => yeni.filter((q) => q.cikmis.sinavId === k)).slice(0, n);
 }
 
+const cikmisKonu = (no) => Object.values(CIKMIS_SORULAR).filter((q) => q.konuNo === no);
+// Bir konunun çıkmış sorularını açan düğme; hiç yoksa düğme yerine kısa bir not
+function cikmisKonuDugme(no) {
+  const l = cikmisKonu(no), c = l.filter((q) => D.kartlar[q.id]).length;
+  if (!l.length) return `<div class="kucuk" style="margin-top:6px">Bu konuda çıkmış soru yok.</div>`;
+  return `<button class="btn ikincil" data-cikmis-konu="${no}" ${c < l.length ? "" : "disabled"}>📌 Çıkmış sorular (${c} / ${l.length} çözüldü)</button>`;
+}
+function cikmisKonuBagla() {
+  document.querySelectorAll("[data-cikmis-konu]").forEach((b) => b.addEventListener("click", () =>
+    oturumBaslat(cikmisOturum((q) => q.konuNo === +b.dataset.cikmisKonu, D.ayarlar.oturumSoru), "cikmis")));
+}
+
 // ---------- Cevap işleme ----------
 function cevapKaydet(q, secilen, emin, sureSn, mod) {
   const dogruMu = secilen === q.dogru;
@@ -443,10 +455,19 @@ function cikmisEkrani() {
   const cozulen = (l) => l.filter((q) => D.kartlar[q.id]).length;
   const dugme = (tur, deger, ad, l) => { const c = cozulen(l);
     return `<button class="secenek" data-${tur}="${esc(deger)}" ${c < l.length ? "" : "disabled"}><b>${esc(ad)}</b><div class="kucuk">${c} / ${l.length} çözüldü</div></button>`; };
+  const konuDugme = (no) => dugme("cikmis-konu", no, konuAd(no), hepsi.filter((q) => q.konuNo === no));
+  const hafta = (haftaBul()?.konuNolar || []).filter((no) => hepsi.some((q) => q.konuNo === no));
   $("#ekran").innerHTML = `
     <div class="kart"><h2>Çıkmış sorular</h2>
       <div class="kucuk">${hepsi.length} soru. Soru ÖSYM'nin PDF'inde açılır, cevabını burada işaretlersin. İnternet gerekir.</div>
       <button class="btn ikincil" id="cTekrar" ${bekleyen.length ? "" : "disabled"}>Tekrarlar (${bekleyen.length} bekliyor)</button>
+    </div>
+    <div class="kart"><h2>Konuya göre</h2>
+      ${hafta.length ? `<div class="kucuk">Bu haftanın konuları</div>${hafta.map(konuDugme).join("")}` : ""}
+      ${TESTLER.map((t) => {
+        const konular = KONULAR.filter((k) => k.test === t.ad && hepsi.some((q) => q.konuNo === k.no));
+        return `<details><summary><b>${esc(t.ad)}</b> <span class="kucuk">· ${konular.length} konu</span></summary>${konular.map((k) => konuDugme(k.no)).join("")}</details>`; }).join("")}
+      <div class="kucuk" style="margin-top:6px">Konusu kesin belli olmayan sorular burada yok, Derse göre bölümünde çıkar.</div>
     </div>
     <div class="kart"><h2>Derse göre</h2>
       ${TESTLER.map((t) => [t, hepsi.filter((q) => q.test === t.ad)]).filter(([, l]) => l.length).map(([t, l]) => dugme("ders", t.ad, t.ad, l)).join("")}
@@ -458,6 +479,7 @@ function cikmisEkrani() {
           ${l.map((s) => dugme("sinav", s.id, `${cikmisAd(s)}${s.tam ? "" : " (ÖSYM'nin açtığı kısım)"}`, hepsi.filter((q) => q.cikmis.sinavId === s.id))).join("")}</details>`; }).join("")}
     </div>`;
   $("#cTekrar").addEventListener("click", () => oturumBaslat(bekleyen.slice(0, n), "cikmis"));
+  cikmisKonuBagla();
   document.querySelectorAll("[data-ders]").forEach((b) => b.addEventListener("click", () => oturumBaslat(cikmisOturum((q) => q.test === b.dataset.ders, n), "cikmis")));
   document.querySelectorAll("[data-sinav]").forEach((b) => b.addEventListener("click", () => oturumBaslat(cikmisOturum((q) => q.cikmis.sinavId === b.dataset.sinav, n), "cikmis")));
 }
@@ -663,7 +685,8 @@ function takvimEkrani() {
             ${Object.values(SORULAR).some((q) => q.konuNo === no)
               ? `<button class="btn ikincil" style="margin:0" data-calis="${no}">Soru çöz</button>`
               : `<button class="btn ikincil" style="margin:0" disabled>Sorular sabah gelecek</button>`}
-          </div></div>`; }).join("")}
+          </div>
+          ${cikmisKonuDugme(no)}</div>`; }).join("")}
     </div>` : `<div class="kart"><div class="kucuk">Takvim bitti.</div></div>`}
     ${D.plan ? `<div class="kart"><h2>Günün planı</h2><div class="kucuk">${esc(D.plan.tarih)}</div><div class="aciklama">${esc(D.plan.metin)}</div>
       ${(D.planlar || []).length > 1 ? `<details><summary class="kucuk">Önceki günlerin planları</summary>${D.planlar.slice(0, -1).reverse().map((p) => `<div class="kucuk" style="margin-top:6px"><b>${esc(p.tarih)}</b><br>${esc(p.metin)}</div>`).join("")}</details>` : ""}
@@ -683,6 +706,7 @@ function takvimEkrani() {
     const sorular = oturumOlustur(D.ayarlar.oturumSoru, { konuNo: +b.dataset.calis });
     oturumBaslat(sorular, "konu");
   }));
+  cikmisKonuBagla();
 }
 
 // ---------- Konular ----------
@@ -697,6 +721,7 @@ function konularEkrani() {
           <select data-konu="${k.no}">${KONU_DURUM.map((ad, i) => `<option value="${i}" ${(D.konuDurum[k.no] || 0) === i ? "selected" : ""}>${ad}</option>`).join("")}</select>
           ${kay.length ? `<div style="margin-top:6px">${kay.map((x) => `<div>▶ <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.baslik)}</a></div>`).join("")}</div>` : `<div class="kucuk" style="margin-top:6px">Kaynak bağlantıları senkronla gelecek.</div>`}
           <button class="btn ikincil" data-calis="${k.no}" ${soruSay ? "" : "disabled"}>Bu konudan çalış</button>
+          ${cikmisKonuDugme(k.no)}
         </details>`; }).join("")}
     </div>`).join("");
   document.querySelectorAll("select[data-konu]").forEach((s) => s.addEventListener("change", async () => {
@@ -706,6 +731,7 @@ function konularEkrani() {
   }));
   document.querySelectorAll("[data-calis]").forEach((b) => b.addEventListener("click", () =>
     oturumBaslat(oturumOlustur(D.ayarlar.oturumSoru, { konuNo: +b.dataset.calis }), "konu")));
+  cikmisKonuBagla();
 }
 
 // ---------- Dış kaynak kaydı ----------

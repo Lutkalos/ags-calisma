@@ -7,7 +7,7 @@ MEB-AGS'ye hazırlık için kısa oturumlu (10–15 dk) soru çözme uygulaması
 - **Denemeler:** 20 soruluk mini deneme (28 dk) ve 80 soruluk tam deneme (110 dk), 4 yanlış 1 doğruyu götürür. Yarım kalan deneme saklanır; tam deneme, her testte yeterli soru olunca açılır.
 - **Kanal sırası:** 1. turda haftada 3 farklı konu vardır ve her ders ana kanalının video sırasıyla ilerler. 3. turun sonunda en çok çıkan 18 konu 10 soruluk ek tekrarla bir kez daha gelir.
 - **Uyarlanır takvim:** hızlı gidince sonraki konular öne gelir, geride kalınca kalan konular turun kalan haftalarına sıkışır. Her Pazartesi yenilenir.
-- **Çıkmış sorular:** Daha fazla menüsünde AGS, KPSS, EKYS, TYT, ALES ve DGS'den 3.747 soruluk dizin (`cikmis.js`). Depoda yalnızca ÖSYM PDF adresi, sayfa, soru numarası ve resmî cevap harfi vardır; soru ÖSYM'nin kendi PDF'inde açılır, cevap uygulamada işaretlenir. İnternet ister.
+- **Çıkmış sorular:** Daha fazla menüsünde AGS, KPSS, EKYS, TYT, ALES ve DGS'den 3.747 soruluk dizin (`cikmis.js`). Depoda yalnızca ÖSYM PDF adresi, sayfa, soru numarası ve resmî cevap harfi vardır; soru ÖSYM'nin kendi PDF'inde açılır, cevap uygulamada işaretlenir. Konuya, derse veya sınava göre açılır; konusu belirsiz sorular (konuNo 0) yalnız derse ve sınava göre çıkar. İnternet ister.
 - **Soru kaynağı:** cevaptan sonra sorunun çıkmış mı (sınav, yıl, soru no) özgün mü olduğu yazar.
 - **Senkron:** sorular, günün planı ve konu kaynakları Google Sheets'ten gelir; cevaplar oraya yazılır (`apps-script/Code.gs`).
 
